@@ -6,6 +6,7 @@ import { Section } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { CtaBand } from "@/components/Cta";
 import { RichContent } from "@/components/RichContent";
+import { REVIEW_CTA_SLUGS, UnitReviewCta } from "@/components/UnitReviewCta";
 import { posts, getPost, relatedWithClusterFallback } from "@/content/posts";
 import { magnetForPillar, resolvePillar } from "@/content/pillars";
 import { getUnit } from "@/content/units";
@@ -114,6 +115,12 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
           )}
 
           <RichContent blocks={post.body} />
+
+          {/* Unit review conversion block (Phase 4 C2): allowlisted unit hubs
+              only; expansion is a GSC-evidence decision, not a default. */}
+          {post.unit && REVIEW_CTA_SLUGS.has(post.slug) && (
+            <UnitReviewCta unit={post.unit} level={post.unit[0]} slug={post.slug} />
+          )}
 
           {/* Cluster lead magnet (Part 9): rendered from the pillar mapping,
               never hand-coded per article. */}
