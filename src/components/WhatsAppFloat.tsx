@@ -12,7 +12,18 @@ export function WhatsAppFloat() {
   // P1.5: the prefilled message names the page the visitor is reading, so a
   // WhatsApp-first enquiry attributes itself in the conversation (the channel
   // the lead system cannot see). Path only, never query strings.
-  const message = `Hi, I'd like help with my CIPD assessment.\n\nPage I'm reading: ${site.url}${pathname}`;
+  // C6: a light qualification template so conversations start with unit and
+  // stage instead of discovery questions (the first client's chat spent its
+  // opening on exactly these). Unit prefilled when derivable from the path.
+  const unitFromPath = pathname.match(/^\/cipd-units\/([357][a-z]{2}\d{2})/)?.[1]?.toUpperCase();
+  const message = [
+    "Hi, I'd like help with my CIPD assessment.",
+    "",
+    `Unit: ${unitFromPath ?? ""}`,
+    "Stage: draft ready / just starting",
+    "",
+    `Page I'm reading: ${site.url}${pathname}`,
+  ].join("\n");
 
   return (
     <a
