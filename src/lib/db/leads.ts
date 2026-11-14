@@ -347,6 +347,7 @@ export async function listLeadAcquisition() {
       utmSource: leads.utmSource,
       utmMedium: leads.utmMedium,
       referrer: leads.referrer,
+      channel: leads.channel,
       landingPage: leads.landingPage,
       classification: leads.classification,
       status: leads.status,

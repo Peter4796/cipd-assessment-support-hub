@@ -108,3 +108,21 @@ describe("classifyAcquisition — the rest of the taxonomy", () => {
     ).toEqual({ channel: "AI Assistant", source: "ChatGPT" });
   });
 });
+
+describe("classifyAcquisition — recorded WhatsApp channel (C1)", () => {
+  it("an explicitly recorded WhatsApp lead reports as WhatsApp", () => {
+    expect(classifyAcquisition({ channel: "whatsapp" })).toEqual({
+      channel: "WhatsApp",
+      source: "WhatsApp",
+    });
+  });
+
+  it("recorded channel outranks any inference, and absent channel changes nothing", () => {
+    expect(
+      classifyAcquisition({ channel: "whatsapp", utmSource: "chatgpt.com" }).channel
+    ).toBe("WhatsApp");
+    expect(classifyAcquisition({ channel: null, utmSource: "chatgpt.com" }).source).toBe(
+      "ChatGPT"
+    );
+  });
+});

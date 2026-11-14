@@ -46,6 +46,7 @@ export function leadToRow(lead: Lead): LeadInsertRow {
     score: lead.score,
     classification: lead.classification,
 
+    channel: lead.channel ?? null,
     sourcePage: lead.acquisition.sourcePage,
     landingPage: lead.acquisition.landingPage ?? null,
     sourcePageType: lead.acquisition.sourcePageType,
@@ -125,6 +126,7 @@ export function rowToLead(row: LeadRow, attachments: LeadAttachmentRow[] = []): 
     classification: row.classification as Lead["classification"],
     schemaVersion: row.schemaVersion as Lead["schemaVersion"],
     whatsappContinued: row.whatsappContinued ?? undefined,
+    channel: (row.channel as Lead["channel"]) ?? undefined,
     status: row.status as LeadStatus,
     quote:
       row.quotedAmount != null

@@ -63,6 +63,15 @@ export const leads = pgTable(
     classification: text("classification").notNull(), // LeadClassification
 
     // ── Acquisition ──
+    /**
+     * Contact channel when the lead did NOT arrive through the website form
+     * (C1, 2026-11): "whatsapp" for manually recorded WhatsApp conversations.
+     * Null = structured web funnel. Deliberately separate from acquisition
+     * source: the channel is how they contacted us; landing_page is the page
+     * they were reading; the original acquisition source stays unknown
+     * unless first-party evidence exists.
+     */
+    channel: text("channel"),
     sourcePage: text("source_page").notNull(),
     /** First-touch landing path (nullable: storage-blocked sessions). */
     landingPage: text("landing_page"),

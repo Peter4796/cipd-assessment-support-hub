@@ -14,6 +14,7 @@
  */
 
 export type AcquisitionChannel =
+  | "WhatsApp"
   | "AI Assistant"
   | "Paid Search"
   | "Organic Search"
@@ -91,7 +92,15 @@ export function classifyAcquisition(raw: {
   utmSource?: string | null;
   utmMedium?: string | null;
   referrer?: string | null;
+  /** Explicitly RECORDED contact channel (manual entry), never inferred. */
+  channel?: string | null;
 }): ClassifiedAcquisition {
+  // 0. An explicitly recorded channel is fact, not inference (C1): a
+  //    manually entered WhatsApp conversation reports as WhatsApp even
+  //    though its original acquisition source stays honestly unknown.
+  if (raw.channel === "whatsapp") {
+    return { channel: "WhatsApp", source: "WhatsApp" };
+  }
   const utmSource = raw.utmSource?.trim().toLowerCase() || null;
   const utmMedium = raw.utmMedium?.trim().toLowerCase() || null;
   const host = hostOf(raw.referrer);

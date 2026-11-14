@@ -32,6 +32,7 @@ type Row = {
 };
 
 const CHANNEL_ORDER: AcquisitionChannel[] = [
+  "WhatsApp",
   "AI Assistant",
   "Organic Search",
   "Paid Search",

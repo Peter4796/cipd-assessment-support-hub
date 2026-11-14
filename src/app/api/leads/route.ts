@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { randomBytes } from "node:crypto";
 import { validateLeadInput } from "@/lib/leads/validation";
 import { scoreLead } from "@/lib/leads/scoring";
 import { notifyLead, sendClientAcknowledgement } from "@/lib/leads/notify";
+import { newReference } from "@/lib/leads/reference";
 import { clientKey, rateLimit } from "@/lib/leads/rate-limit";
 import { DEDUP_WINDOW_MS, leadFingerprint } from "@/lib/leads/fingerprint";
 import { isDbConfigured } from "@/lib/db/client";
@@ -45,14 +45,7 @@ import type { Lead } from "@/lib/leads/types";
 
 export const runtime = "nodejs";
 
-function newReference(): string {
-  // e.g. CG-7K2M9Q — unambiguous alphabet, 6 chars
-  const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-  const bytes = randomBytes(6);
-  let out = "";
-  for (let i = 0; i < 6; i++) out += alphabet[bytes[i] % alphabet.length];
-  return `CG-${out}`;
-}
+
 
 export async function POST(request: Request) {
   // Rate limit before doing any work.

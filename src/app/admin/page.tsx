@@ -65,6 +65,12 @@ export default async function AdminLeadsPage({
         </div>
         <div className="flex gap-2">
           <Link
+            href="/admin/leads/new"
+            className="rounded-xl border border-mist-300 bg-white px-4 py-2 text-sm font-semibold text-navy-700 hover:border-gold-400 hover:text-gold-600"
+          >
+            + Record lead
+          </Link>
+          <Link
             href="/admin/insights"
             className="rounded-xl border border-mist-300 bg-white px-4 py-2 text-sm font-semibold text-navy-700 hover:border-gold-400 hover:text-gold-600"
           >

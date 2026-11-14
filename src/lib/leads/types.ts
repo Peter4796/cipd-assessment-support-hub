@@ -147,6 +147,8 @@ export type Lead = {
   /** Visitor reached the funnel review step before submitting. */
   reachedReview?: boolean;
   acquisition: AcquisitionContext;
+  /** Non-form contact channel (C1): "whatsapp" for manually recorded chats. */
+  channel?: "whatsapp";
   score: number;
   classification: LeadClassification;
   /** 1 = P0 contact form · 2 = P1 multi-step funnel */
