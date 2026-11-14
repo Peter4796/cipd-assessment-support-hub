@@ -51,19 +51,19 @@ export const howItWorksSteps: { step: number; title: string; description: string
     step: 1,
     title: "Send your brief",
     description:
-      "Share your assessment brief, deadline, word count and any tutor feedback you already have. The more detail, the better we can help.",
+      "Share your assessment brief, unit, deadline, word count and your current draft if you have one, plus any tutor feedback. The more detail, the better we can help.",
   },
   {
     step: 2,
     title: "Receive a clear quote & plan",
     description:
-      "We review what you need and send a transparent quote with a simple support plan, with no obligation and no surprises.",
+      "We review the scope and send a transparent quote, timeline and support plan. Requesting a quote is free and carries no obligation; the support itself is a paid service.",
   },
   {
     step: 3,
     title: "Get structured guidance",
     description:
-      "You receive tailored support: brief analysis, structure, research direction, draft review or editing, whatever your package covers.",
+      "Once you approve the quote and complete the agreed payment, you receive tailored support: brief analysis, structure, research direction, draft review or editing, whatever your package covers.",
   },
   {
     step: 4,
@@ -94,10 +94,11 @@ export const pricingPackages: {
       "Ideal if you're at the start and want to be certain you've understood the brief before you write.",
     features: [
       "Full assessment brief interpretation",
-      "Learning outcome & criteria mapping",
-      "Recommended structure and outline",
+      "Command verbs and assessment criteria explained",
+      "Criterion-by-criterion outline and structure",
       "Word-count allocation per task",
-      "A short guidance call or written summary",
+      "Research directions and credible source suggestions",
+      "Feedback as you develop your own work",
     ],
   },
   {
@@ -106,11 +107,12 @@ export const pricingPackages: {
     description:
       "For learners with a working draft who want detailed, criteria-focused feedback to improve it.",
     features: [
-      "Detailed review of your existing draft",
-      "Criteria-by-criteria feedback",
-      "Suggestions for depth, clarity and application",
+      "Detailed review against the assessment criteria",
+      "Gaps, weaknesses and argument clarity identified",
+      "Tables, calculations and scoring checked for consistency",
       "Harvard referencing check and guidance",
-      "Editing and proofreading pass",
+      "Language editing that preserves your writing style",
+      "An actionable improvement report",
     ],
     featured: true,
   },
@@ -121,9 +123,10 @@ export const pricingPackages: {
       "End-to-end guidance for learners who want structured support at every stage of the assessment.",
     features: [
       "Everything in the first two packages",
-      "Ongoing guidance from brief to final draft",
-      "Research direction and source suggestions",
-      "Workplace-application coaching",
+      "Initial assessment consultation and criteria mapping",
+      "Scheduled progress reviews as you write",
+      "Draft feedback and revision feedback",
+      "Final readiness review before you submit",
       "Priority responses around your deadline",
     ],
   },
