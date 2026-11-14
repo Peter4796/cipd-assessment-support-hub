@@ -75,6 +75,11 @@ export default function AboutPage() {
             </p>
             <h2>How we work</h2>
             <p>
+              CIPD Guidance is operated from Nairobi, Kenya, and serves CIPD learners worldwide,
+              fully online. When you pay for support, you are paying CIPD Guidance directly, and
+              you will always know the scope and price before any work begins.
+            </p>
+            <p>
               We&apos;re a guidance and review service, not an essay mill. We don&apos;t sell
               guaranteed grades and we don&apos;t encourage academic misconduct. Instead, we
               help you understand what&apos;s being asked and produce your best authentic work,
