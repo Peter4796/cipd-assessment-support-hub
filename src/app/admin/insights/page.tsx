@@ -12,8 +12,11 @@
 import Link from "next/link";
 import { isDbConfigured } from "@/lib/db/client";
 import { listLeadAcquisition } from "@/lib/db/leads";
+import { listPaymentReporting } from "@/lib/db/payments";
 import { listSubscriberAcquisition } from "@/lib/db/subscribers";
 import { classifyAcquisition, type AcquisitionChannel } from "@/lib/leads/acquisition";
+import { summarisePayments } from "@/lib/payments/reporting";
+import { formatMinor } from "@/lib/payments/types";
 
 export const dynamic = "force-dynamic";
 
@@ -61,10 +64,24 @@ export default async function AcquisitionInsightsPage() {
     );
   }
 
-  const [leadRows, subRows] = await Promise.all([
+  const [leadRows, subRows, paymentRows] = await Promise.all([
     listLeadAcquisition(),
     listSubscriberAcquisition(),
+    listPaymentReporting(),
   ]);
+  const payments = summarisePayments(paymentRows.requests, paymentRows.transactions, new Date());
+
+  // Legacy manual/offline revenue stream (leads.paid_*, major units) —
+  // reported alongside the Paystack stream, never merged or converted.
+  const manualByCurrency = new Map<string, number>();
+  let manualCount = 0;
+  for (const l of leadRows) {
+    if (l.paidAmount != null) {
+      manualCount += 1;
+      const cur = l.paidCurrency ?? "USD";
+      manualByCurrency.set(cur, (manualByCurrency.get(cur) ?? 0) + l.paidAmount);
+    }
+  }
 
   const rows = new Map<string, Row>();
   const rowFor = (c: { channel: AcquisitionChannel; source?: string }): Row => {
@@ -192,6 +209,83 @@ export default async function AcquisitionInsightsPage() {
         landing-page values on each record are never modified. AI Assistant rows are classified only
         on evidence-backed signals (ChatGPT, Copilot, Perplexity); assistants with no reliable
         signal appear under Organic, Referral or Direct rather than being guessed.
+      </p>
+
+      {/* ── Payments (Paystack P5) ── */}
+      <h2 className="mt-10 text-lg font-bold text-navy-900">Payments</h2>
+      <p className="mt-1 text-sm text-navy-600">
+        Verified payment activity by provider. Streams are reported side by side in their own
+        currencies, never merged or converted; test-mode transactions never count as revenue.
+      </p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-teal-700">
+            Paystack verified revenue
+          </p>
+          <p className="mt-2 text-xl font-bold text-navy-900">
+            {payments.revenueMinor.size === 0
+              ? "—"
+              : Array.from(payments.revenueMinor.entries())
+                  .map(([c, v]) => formatMinor(v, c))
+                  .join(" + ")}
+          </p>
+          <p className="mt-1 text-xs text-navy-500">
+            {payments.revenueCount} live payment{payments.revenueCount === 1 ? "" : "s"}
+            {payments.refundedCount > 0 && ` · ${payments.refundedCount} refunded`}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-mist-200 bg-white p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-navy-400">
+            Manual / offline revenue
+          </p>
+          <p className="mt-2 text-xl font-bold text-navy-900">
+            {manualByCurrency.size === 0
+              ? "—"
+              : Array.from(manualByCurrency.entries())
+                  .map(([c, v]) => `${c} ${v.toLocaleString()}`)
+                  .join(" + ")}
+          </p>
+          <p className="mt-1 text-xs text-navy-500">
+            {manualCount} payment{manualCount === 1 ? "" : "s"} recorded on leads
+          </p>
+        </div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">
+            Pending payment requests
+          </p>
+          <p className="mt-2 text-xl font-bold text-navy-900">
+            {payments.pendingMinor.size === 0
+              ? "—"
+              : Array.from(payments.pendingMinor.entries())
+                  .map(([c, v]) => formatMinor(v, c))
+                  .join(" + ")}
+          </p>
+          <p className="mt-1 text-xs text-navy-500">
+            {payments.pendingCount} open link{payments.pendingCount === 1 ? "" : "s"} (not revenue)
+          </p>
+        </div>
+        <div className="rounded-2xl border border-mist-200 bg-white p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-navy-400">
+            Test transactions
+          </p>
+          <p className="mt-2 text-xl font-bold text-navy-900">
+            {payments.testMinor.size === 0
+              ? "—"
+              : Array.from(payments.testMinor.entries())
+                  .map(([c, v]) => formatMinor(v, c))
+                  .join(" + ")}
+          </p>
+          <p className="mt-1 text-xs text-navy-500">
+            {payments.testCount} test success{payments.testCount === 1 ? "" : "es"}, excluded from
+            revenue
+            {payments.mismatchCount > 0 && ` · ${payments.mismatchCount} mismatch under review`}
+          </p>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-navy-400">
+        Paystack revenue counts each verified live charge exactly once (a deposit and its balance
+        are separate requests). Acquisition attribution above is unchanged by payment provider: a
+        WhatsApp lead paying through Paystack still reports under WhatsApp.
       </p>
     </div>
   );
