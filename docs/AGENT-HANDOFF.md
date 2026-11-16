@@ -1,5 +1,23 @@
 # AGENT HANDOFF — CIPD Guidance
 
+> **2026-11-16 UPDATE — READ THIS FIRST.** This document's foundations (§1–§10)
+> remain accurate, but it predates Phases 3–5. Current ground truth:
+> - **Repo path is now `/Users/la/Desktop/Projects/cipd website`** (the banner
+>   below is outdated; verify with `git log -1`).
+> - Later phases shipped on top of what is described here: content Phases 3A/3B
+>   (126 posts, pillars, magnets), P0/P1 SEO + attribution tranches, the lead
+>   escalation system (`docs/LEAD-ESCALATION.md`; notifications ledger, daily
+>   05:05 UTC cron, `LEAD_AUTOMATION_CUTOVER`), AI-discovery insights
+>   (`/admin/insights`), Phase 4 commercial conversion (manual WhatsApp lead
+>   entry at `/admin/leads/new`, `leads.channel`), and **Phase 5 Paystack
+>   payments in test mode (`docs/PAYMENTS.md`)** — payment requests, hosted
+>   checkout, verified webhooks, migration 0006.
+> - Transfer brief for recent sessions: `docs/CONTEXT-HANDOFF.md`. Delivery
+>   checklist: `docs/DELIVERY-QA.md`. Tests now number 350+ across 30 files.
+> - §7's invariants all still bind, plus: payment amounts live in minor units
+>   on payment tables only; test-mode charges never count as revenue; a
+>   sk_live_ Paystack key is refused without `PAYSTACK_LIVE_APPROVED=true`.
+
 **Written:** 2026-07-17 at local commit `bd57720` (branch `main`).
 **Audience:** a fresh coding agent with zero conversation history.
 **Grounding:** verified against the repository, git history, the test suite
