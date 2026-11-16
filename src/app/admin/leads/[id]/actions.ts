@@ -17,6 +17,16 @@ import { isDbConfigured } from "@/lib/db/client";
 import { addLeadNote, getLeadDetail, savePayment, saveQuote, updateLeadStatus } from "@/lib/db/leads";
 import { recommendQuoteForLead } from "@/lib/admin/quote";
 import type { CipdLevel, SupportType } from "@/lib/leads/types";
+import {
+  cancelPaymentRequest,
+  createPaymentRequest,
+  getRequestById,
+  replacePaymentRequest,
+} from "@/lib/db/payments";
+import { canCancel, canSupersede } from "@/lib/payments/operations";
+import { sendPaymentRequestEmail } from "@/lib/payments/emails";
+import { MINOR_PER_MAJOR, PAYMENT_CURRENCIES } from "@/lib/payments/types";
+import { paystackConfigured } from "@/lib/payments/paystack";
 
 const LEAD_ID_RE = /^CG-[0-9A-Z]{6}$/;
 
@@ -115,6 +125,94 @@ export async function recordPayment(formData: FormData): Promise<void> {
   await savePayment(id, { amount, currency });
   revalidatePath(`/admin/leads/${id}`);
   revalidatePath("/admin");
+}
+
+// ─── Payment requests (Paystack P5) ───
+// Same access model as everything above: these actions POST to the Basic
+// Auth-protected /admin route, so only the owner can mint, cancel, replace
+// or email a payment request. Amounts are entered in MAJOR units (whole
+// KES) and stored in minor units; the currency is allowlisted.
+
+const REQUEST_ID_RE = /^PR-[0-9A-Z]{6}$/;
+/** Whole major units, 1 .. 2,000,000 (KES). */
+const MAX_MAJOR = 2_000_000;
+
+function parseMajorAmount(raw: FormDataEntryValue | null): number | null {
+  const cleaned = cleanText(raw, 12).replace(/[,\s]/g, "");
+  if (!/^\d+$/.test(cleaned)) return null;
+  const major = parseInt(cleaned, 10);
+  if (major < 1 || major > MAX_MAJOR) return null;
+  return major;
+}
+
+export async function createPaymentRequestAction(formData: FormData): Promise<void> {
+  if (!isDbConfigured() || !paystackConfigured()) return;
+  const id = leadId(formData);
+  if (!id) return;
+
+  const major = parseMajorAmount(formData.get("amount"));
+  if (major == null) return;
+  const currencyRaw = cleanText(formData.get("currency"), 3);
+  if (!(PAYMENT_CURRENCIES as readonly string[]).includes(currencyRaw)) return;
+  const description = cleanText(formData.get("description"), 300);
+  if (description.length < 5) return;
+  const kind = cleanText(formData.get("kind"), 10);
+  if (kind !== "full" && kind !== "deposit") return;
+
+  const detail = await getLeadDetail(id);
+  if (!detail) return;
+
+  const replaces = cleanText(formData.get("replaces"), 12);
+  if (replaces && REQUEST_ID_RE.test(replaces)) {
+    const old = await getRequestById(replaces);
+    if (!old || old.leadId !== id || !canSupersede(old)) return;
+    await replacePaymentRequest(replaces, {
+      leadId: id,
+      amountMinor: major * MINOR_PER_MAJOR,
+      currency: currencyRaw,
+      description,
+      kind,
+    });
+  } else {
+    await createPaymentRequest({
+      leadId: id,
+      amountMinor: major * MINOR_PER_MAJOR,
+      currency: currencyRaw,
+      description,
+      kind,
+    });
+  }
+  revalidatePath(`/admin/leads/${id}`);
+}
+
+export async function cancelPaymentRequestAction(formData: FormData): Promise<void> {
+  if (!isDbConfigured()) return;
+  const id = leadId(formData);
+  const requestId = cleanText(formData.get("requestId"), 12);
+  if (!id || !REQUEST_ID_RE.test(requestId)) return;
+  // Resolve through the lead so a tampered id can't touch another lead's request.
+  const request = await getRequestById(requestId);
+  if (!request || request.leadId !== id || !canCancel(request)) return;
+  await cancelPaymentRequest(requestId);
+  revalidatePath(`/admin/leads/${id}`);
+}
+
+export async function emailPaymentRequestAction(formData: FormData): Promise<void> {
+  if (!isDbConfigured()) return;
+  const id = leadId(formData);
+  const requestId = cleanText(formData.get("requestId"), 12);
+  if (!id || !REQUEST_ID_RE.test(requestId)) return;
+  const request = await getRequestById(requestId);
+  if (!request || request.leadId !== id) return;
+
+  const result = await sendPaymentRequestEmail(requestId);
+  await addLeadNote(
+    id,
+    result.ok
+      ? `Payment request ${requestId} emailed to the client.`
+      : `Payment request ${requestId} email FAILED (${result.error}).`
+  );
+  revalidatePath(`/admin/leads/${id}`);
 }
 
 export async function deleteAttachmentNow(formData: FormData): Promise<void> {

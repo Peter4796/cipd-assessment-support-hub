@@ -38,6 +38,7 @@ import {
   type SupportType,
 } from "@/lib/leads/types";
 import { addNote, changeLeadStatus, deleteAttachmentNow, recordPayment, recordQuote } from "./actions";
+import { PaymentPanel } from "./PaymentPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -308,6 +309,9 @@ export default async function AdminLeadDetailPage({ params }: { params: { id: st
               </p>
             </div>
           </Section>
+
+          {/* ── Payment requests (Paystack P5) ── */}
+          <PaymentPanel leadIdValue={lead.id} />
 
           <Section title={`Documents (${attachments.length})`}>
             {attachments.length === 0 && (
