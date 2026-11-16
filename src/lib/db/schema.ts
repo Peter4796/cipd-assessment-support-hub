@@ -268,6 +268,97 @@ export const notifications = pgTable(
   ]
 );
 
+/**
+ * Payment requests (Paystack P5, 2026-11) — one row per administrator-approved
+ * ask for money, always tied to a lead. The customer-facing link carries ONLY
+ * the unguessable `token`; lead ids, amounts and Paystack identifiers never
+ * appear in URLs. Amounts are integer MINOR currency units (KES cents) with an
+ * explicit currency code — deliberately distinct from the legacy manual
+ * `leads.paid_*` fields (major units), which remain the offline/manual record
+ * and are never written by payment automation. Statuses are text validated in
+ * the app layer (src/lib/payments/types.ts), matching the lead pipeline
+ * convention. Replacement links forward via superseded_by instead of editing
+ * amounts in place, so an unpaid request can be reissued without duplicating
+ * revenue; a paid request is immutable.
+ */
+export const paymentRequests = pgTable(
+  "payment_requests",
+  {
+    /** Public-ish reference shown to the owner, e.g. "PR-7K2M9Q". */
+    id: text("id").primaryKey(),
+    leadId: text("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    /** Capability token for /pay/<token> — 192-bit random, base64url. */
+    token: text("token").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull(), // allowlisted app-side (KES today)
+    /** Concise service description shown to the customer. */
+    description: text("description").notNull(),
+    kind: text("kind").notNull(), // "full" | "deposit"
+    status: text("status").notNull().default("pending"), // REQUEST_STATUSES
+    expiresAt: ts("expires_at").notNull(),
+    /** Set when replaced: the id of the request that superseded this one. */
+    supersededBy: text("superseded_by"),
+    paidAt: ts("paid_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payment_requests_token_idx").on(t.token),
+    index("payment_requests_lead_id_idx").on(t.leadId),
+    index("payment_requests_status_idx").on(t.status),
+  ]
+);
+
+/**
+ * Payment transactions — one row per Paystack initialization (checkout
+ * attempt). Request status and attempt status stay separate: a request can
+ * accumulate failed/abandoned attempts and still be pending. The UNIQUE
+ * `reference` (ours, minted at initialization) is the idempotency contract:
+ * webhook replays and the callback page race on a single-statement CAS over
+ * it, so a verified success is applied exactly once. `live` records
+ * Paystack's own `domain` for the verified transaction — test money must
+ * never count as revenue, whatever key signed the session. Stores machine
+ * codes and provider identifiers only; never card data or payloads.
+ */
+export const paymentTransactions = pgTable(
+  "payment_transactions",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => paymentRequests.id, { onDelete: "cascade" }),
+    /** Our unique transaction reference sent to Paystack, e.g. "CGP-…". */
+    reference: text("reference").notNull(),
+    /** Paystack's numeric transaction id, from verification. */
+    paystackId: text("paystack_id"),
+    status: text("status").notNull().default("initialized"), // TRANSACTION_STATUSES
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull(),
+    /** Verified amount actually received (minor units), from Paystack. */
+    receivedMinor: integer("received_minor"),
+    /** true = live money, false = test mode; null until verified. */
+    live: boolean("live"),
+    /** Paystack channel, e.g. "card" | "mobile_money" (verified only). */
+    paymentChannel: text("payment_channel"),
+    /** Machine outcome code only (e.g. "amount_mismatch"); never free text. */
+    gatewayCode: text("gateway_code"),
+    verifiedAt: ts("verified_at"),
+    /** Paystack's paid_at for the charge, when verified successful. */
+    paystackPaidAt: ts("paystack_paid_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payment_transactions_reference_idx").on(t.reference),
+    index("payment_transactions_request_id_idx").on(t.requestId),
+  ]
+);
+
+export type PaymentRequestRow = typeof paymentRequests.$inferSelect;
+export type PaymentTransactionRow = typeof paymentTransactions.$inferSelect;
+
 export type NotificationRow = typeof notifications.$inferSelect;
 
 export type LeadRow = typeof leads.$inferSelect;
