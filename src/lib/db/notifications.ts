@@ -26,7 +26,16 @@ export const MAX_NOTIFICATION_ATTEMPTS = 5;
 /** An in-flight claim older than this is treated as crashed and retryable. */
 export const STALE_CLAIM_MS = 10 * 60 * 1000;
 
-export type NotificationKind = "ack" | "escalation_1" | "escalation_2" | "digest";
+export type NotificationKind =
+  | "ack"
+  | "escalation_1"
+  | "escalation_2"
+  | "digest"
+  // Paystack P5: receipt to the client + alert to the owner, claimed with
+  // dedupe keys "<requestId>:payment_receipt" / "<requestId>:payment_admin"
+  // so webhook replays and the racing callback page can never double-send.
+  | "payment_receipt"
+  | "payment_admin";
 
 export type ClaimDecision =
   | "insert" // no row yet: claim by inserting

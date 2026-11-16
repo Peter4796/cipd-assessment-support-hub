@@ -295,3 +295,98 @@ export function acknowledgementHtml(firstName: string, reference: string): strin
     <p style="margin:0;font-size:14px;">CIPD Guidance</p>`;
   return shell("Enquiry received", "CONFIRMATION", body);
 }
+
+// ─── Payments (Paystack P5) ───
+// Client-facing: no scores, no internal ids beyond the PR reference, no
+// pressure language. Amounts arrive pre-formatted (formatMinor) — templates
+// never do currency arithmetic.
+
+export type PaymentRequestView = {
+  firstName: string;
+  requestId: string;
+  description: string;
+  amount: string; // e.g. "KES 8,500"
+  kind: string; // "full" | "deposit"
+  payUrl: string;
+  expiresOn: string; // human date
+};
+
+export function paymentRequestSubject(v: PaymentRequestView): string {
+  return `Your CIPD Guidance payment link, ${v.requestId}`;
+}
+
+export function paymentRequestHtml(v: PaymentRequestView): string {
+  const depositNote =
+    v.kind === "deposit"
+      ? `<p style="margin:0 0 14px;font-size:14px;">This is a deposit payment. The balance will be requested separately as agreed.</p>`
+      : "";
+  const body = `
+    <p style="margin:0 0 14px;font-size:14px;">Hi ${esc(v.firstName)},</p>
+    <p style="margin:0 0 14px;font-size:14px;">As agreed, here is your secure payment link for the following support:</p>
+    ${section("Payment details", [
+      ["Service", v.description],
+      ["Amount", v.amount],
+      ["Reference", v.requestId],
+    ])}
+    ${depositNote}
+    <p style="margin:18px 0;"><a href="${esc(v.payUrl)}" style="background:${NAVY};color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:14px;font-weight:600;display:inline-block;">Pay securely</a></p>
+    <p style="margin:0 0 14px;font-size:13px;color:${GREY};">Payment is processed by Paystack on a secure checkout page. We never see or store your card or M-Pesa details. This link expires on ${esc(v.expiresOn)}; if it expires, just reply and we will send a fresh one.</p>
+    <p style="margin:0 0 14px;font-size:14px;">Questions? Reply to this email or message us on WhatsApp.</p>
+    <p style="margin:0;font-size:14px;">CIPD Guidance</p>`;
+  return shell("Payment request", "PAYMENT", body);
+}
+
+export type PaymentReceiptView = {
+  firstName: string;
+  requestId: string;
+  description: string;
+  amount: string;
+  paidOn: string;
+};
+
+export function paymentReceiptSubject(v: PaymentReceiptView): string {
+  return `Payment received, thank you — ${v.requestId}`;
+}
+
+export function paymentReceiptHtml(v: PaymentReceiptView): string {
+  const body = `
+    <p style="margin:0 0 14px;font-size:14px;">Hi ${esc(v.firstName)},</p>
+    <p style="margin:0 0 14px;font-size:14px;">We have received your payment. Thank you.</p>
+    ${section("Payment confirmed", [
+      ["Service", v.description],
+      ["Amount", v.amount],
+      ["Reference", v.requestId],
+      ["Date", v.paidOn],
+    ])}
+    <p style="margin:18px 0 14px;font-size:14px;">We will follow up on the next steps for your support shortly. Keep this email as your record of payment.</p>
+    <p style="margin:0;font-size:14px;">CIPD Guidance</p>`;
+  return shell("Payment confirmed", "RECEIPT", body);
+}
+
+export type PaymentAdminAlertView = {
+  requestId: string;
+  leadId: string;
+  amount: string;
+  live: boolean;
+  channel: string | null;
+  description: string;
+};
+
+export function paymentAdminAlertSubject(v: PaymentAdminAlertView): string {
+  return `${v.live ? "" : "[TEST] "}Payment verified — ${v.amount} — ${v.requestId}`;
+}
+
+export function paymentAdminAlertHtml(v: PaymentAdminAlertView): string {
+  const body = `
+    <p style="margin:0 0 14px;font-size:14px;">A payment was verified via Paystack.</p>
+    ${section("Verified payment", [
+      ["Amount", v.amount],
+      ["Mode", v.live ? "LIVE" : "TEST (not revenue)"],
+      ["Channel", v.channel ?? "unknown"],
+      ["Request", v.requestId],
+      ["Lead", v.leadId],
+      ["Service", v.description],
+    ])}
+    <p style="margin:18px 0 0;font-size:14px;"><a href="${esc(absoluteUrl(`/admin/leads/${v.leadId}`))}" style="color:${GOLD};font-weight:600;">Open lead ${esc(v.leadId)} in the dashboard</a></p>`;
+  return shell("Payment verified", v.live ? "PAYMENT" : "TEST PAYMENT", body);
+}

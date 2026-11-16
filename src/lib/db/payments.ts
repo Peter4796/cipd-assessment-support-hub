@@ -152,6 +152,24 @@ export async function getRequestById(id: string): Promise<PaymentRequestRow | nu
   return rows[0] ?? null;
 }
 
+/** Request + client identity for transactional emails. */
+export async function getRequestWithLeadById(id: string): Promise<RequestWithLead | null> {
+  const rows = await db()
+    .select({
+      request: paymentRequests,
+      leadId: leads.id,
+      leadName: leads.name,
+      leadEmail: leads.email,
+    })
+    .from(paymentRequests)
+    .innerJoin(leads, eq(paymentRequests.leadId, leads.id))
+    .where(eq(paymentRequests.id, id))
+    .limit(1);
+  const r = rows[0];
+  if (!r) return null;
+  return { request: r.request, lead: { id: r.leadId, name: r.leadName, email: r.leadEmail } };
+}
+
 /** Admin detail view: all requests for a lead with their attempts. */
 export async function listPaymentsForLead(leadId: string): Promise<{
   requests: PaymentRequestRow[];
