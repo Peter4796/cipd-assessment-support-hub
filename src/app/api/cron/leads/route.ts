@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { isDbConfigured } from "@/lib/db/client";
 import { listOperationalLeads, type OperationalLead } from "@/lib/db/leads";
-import { claimNotification, completeNotification } from "@/lib/db/notifications";
+import {
+  claimNotification,
+  completeNotification,
+  failedNotificationsOfKind,
+} from "@/lib/db/notifications";
 import {
   DEADLINE_BAND_LABEL,
   deadlineBand,
@@ -18,6 +22,14 @@ import {
   type TouchInput,
 } from "@/lib/leads/operations";
 import { channelFor } from "@/lib/notify/channels";
+import {
+  digestAlertText,
+  leadAlertText,
+  sendTelegram,
+  telegramConfigured,
+} from "@/lib/notify/telegram";
+import { SUPPORT_TYPES, type SupportType } from "@/lib/leads/types";
+import { absoluteUrl } from "@/lib/urls";
 import { notifyRecipient } from "@/lib/email/resend";
 import {
   digestHtml,
@@ -119,6 +131,11 @@ export async function GET(request: Request) {
     escalationsFailed: 0,
     escalationsSkipped: 0, // ledger said already handled/in-flight/capped
     digest: "not_due" as string,
+    telegramDigest: "not_due" as string,
+    telegramRetriesPlanned: 0,
+    telegramRetriesSent: 0,
+    telegramRetriesFailed: 0,
+    telegramRetriesSkipped: 0,
   };
 
   const recent = leads.filter(
@@ -232,6 +249,97 @@ export async function GET(request: Request) {
         await completeNotification(claim, sent);
         summary.digest = sent.ok ? "sent" : `failed(${sent.error})`;
         if (!sent.ok) console.error(`[cron/leads] digest failed (${sent.error})`);
+      }
+    }
+
+    // ── 2b. Telegram morning digest (Phase 6) — same window, own claim, so
+    // the email and Telegram channels succeed or fail independently.
+    if (!telegramConfigured()) {
+      summary.telegramDigest = "unconfigured";
+    } else if (!sections) {
+      summary.telegramDigest = "empty_not_sent";
+    } else if (dry) {
+      summary.telegramDigest = `dry_would_send(${sections.untouched.length})`;
+    } else {
+      const claim = await claimNotification({
+        dedupeKey: `${digestDedupeKey(now, tz)}:telegram`,
+        leadId: null,
+        kind: "digest",
+        channel: "telegram",
+        now,
+      });
+      if (!claim) {
+        summary.telegramDigest = "already_sent_today";
+      } else {
+        const untouched = sections.untouched.map((l) => ({
+          id: l.id,
+          level: leads.find((x) => x.row.id === l.id)?.row.level ?? "?",
+          status: l.status,
+          ageLabel: humanizeAge(now.getTime() - l.createdAt.getTime()),
+        }));
+        const other =
+          sections.deadlines.length + sections.staleQuotes.length + sections.staleProgress.length;
+        const sent = await sendTelegram({
+          text: digestAlertText(ownerDateOf(now, tz), untouched, other),
+          button: { label: "Open admin dashboard", url: absoluteUrl("/admin") },
+        });
+        await completeNotification(claim, sent);
+        summary.telegramDigest = sent.ok ? "sent" : `failed(${sent.error})`;
+        if (!sent.ok) console.error(`[cron/leads] telegram digest failed (${sent.error})`);
+      }
+    }
+  }
+
+  // ── 3. Telegram retry sweep (Phase 6): failed immediate pushes from the
+  // last 48h are re-attempted via ledger takeover, but only for leads that
+  // are still operational (archived/terminal leads stop retrying).
+  if (telegramConfigured()) {
+    const failedRows = await failedNotificationsOfKind(
+      "telegram_new",
+      new Date(now.getTime() - ESCALATION_LOOKBACK_MS)
+    );
+    for (const rowInfo of failedRows) {
+      const lead = leads.find((l) => l.row.id === rowInfo.leadId);
+      if (!lead) continue;
+      summary.telegramRetriesPlanned += 1;
+      if (dry) continue;
+      const claim = await claimNotification({
+        dedupeKey: rowInfo.dedupeKey,
+        leadId: lead.row.id,
+        kind: "telegram_new",
+        channel: "telegram",
+        now,
+      });
+      if (!claim) {
+        summary.telegramRetriesSkipped += 1;
+        continue;
+      }
+      const text = leadAlertText(
+        {
+          id: lead.row.id,
+          level: lead.row.level,
+          unitCode: lead.row.unitCode,
+          supportType: SUPPORT_TYPES[lead.row.supportType as SupportType] ?? lead.row.supportType,
+          submissionType: lead.row.submissionType,
+          classification: lead.row.classification,
+          deadline: lead.row.deadline,
+          wordCount: lead.row.wordCount,
+          createdAt: lead.row.createdAt,
+        },
+        tz
+      );
+      const sent = await sendTelegram({
+        text,
+        button: {
+          label: `Open ${lead.row.id} in admin`,
+          url: absoluteUrl(`/admin/leads/${lead.row.id}`),
+        },
+      });
+      await completeNotification(claim, sent);
+      if (sent.ok) summary.telegramRetriesSent += 1;
+      else {
+        summary.telegramRetriesFailed += 1;
+        console.error(`[cron/leads] telegram retry failed ref=${lead.row.id}`);
       }
     }
   }

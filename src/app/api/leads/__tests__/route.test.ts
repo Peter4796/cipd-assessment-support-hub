@@ -20,6 +20,7 @@ vi.mock("@/lib/db/leads", () => ({
 vi.mock("@/lib/leads/notify", () => ({
   notifyLead: vi.fn(async () => ({ ok: true })),
   sendClientAcknowledgement: vi.fn(async () => undefined),
+  sendOwnerTelegramAlert: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/leads/rate-limit", () => ({
   rateLimit: vi.fn(() => ({ allowed: true })),
@@ -33,7 +34,11 @@ import {
   insertLead,
   recordNotifyResult,
 } from "@/lib/db/leads";
-import { notifyLead, sendClientAcknowledgement } from "@/lib/leads/notify";
+import {
+  notifyLead,
+  sendClientAcknowledgement,
+  sendOwnerTelegramAlert,
+} from "@/lib/leads/notify";
 
 const validBody = {
   name: "Test Client",
@@ -200,5 +205,41 @@ describe("client acknowledgement orchestration (Escalation P1)", () => {
     vi.mocked(sendClientAcknowledgement).mockRejectedValue(new Error("boom"));
     const res = await post(validBody);
     expect(res.status).toBe(201);
+  });
+});
+
+describe("owner Telegram push (Phase 6)", () => {
+  it("fires after successful persistence, independent of the email outcome", async () => {
+    vi.mocked(notifyLead).mockResolvedValue({ ok: false, error: "send_failed" });
+    const res = await post(validBody);
+    expect(res.status).toBe(201);
+    expect(sendOwnerTelegramAlert).toHaveBeenCalledTimes(1);
+    const [leadArg] = vi.mocked(sendOwnerTelegramAlert).mock.calls[0];
+    expect(leadArg.id).toMatch(/^CG-/);
+  });
+
+  it("never fires when the database insert failed (no persisted lead, no push)", async () => {
+    vi.mocked(insertLead).mockRejectedValue(new Error("db down"));
+    const res = await post(validBody);
+    expect(res.status).toBe(201); // email fallback still captures
+    expect(sendOwnerTelegramAlert).not.toHaveBeenCalled();
+  });
+
+  it("a Telegram crash never affects the capture response or the email path", async () => {
+    vi.mocked(sendOwnerTelegramAlert).mockRejectedValue(new Error("telegram down"));
+    const res = await post(validBody);
+    expect(res.status).toBe(201);
+    expect(notifyLead).toHaveBeenCalledTimes(1);
+    expect(sendClientAcknowledgement).toHaveBeenCalledTimes(1);
+  });
+
+  it("duplicate submission (fingerprint dedup) returns the original reference without a second push", async () => {
+    vi.mocked(findRecentLeadIdByFingerprint).mockResolvedValue("CG-ORIG01");
+    const res = await post(validBody);
+    const data = await res.json();
+    expect(res.status).toBe(200);
+    expect(data.reference).toBe("CG-ORIG01");
+    expect(sendOwnerTelegramAlert).not.toHaveBeenCalled();
+    expect(insertLead).not.toHaveBeenCalled();
   });
 });

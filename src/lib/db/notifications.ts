@@ -17,7 +17,7 @@
  * a single self-consistent statement, so none are needed.
  */
 
-import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { notifications } from "@/lib/db/schema";
 import type { SendResult } from "@/lib/email/resend";
@@ -35,7 +35,11 @@ export type NotificationKind =
   // dedupe keys "<requestId>:payment_receipt" / "<requestId>:payment_admin"
   // so webhook replays and the racing callback page can never double-send.
   | "payment_receipt"
-  | "payment_admin";
+  | "payment_admin"
+  // Phase 6: immediate owner push for a newly persisted PUBLIC enquiry,
+  // dedupe key "<leadId>:telegram_new". Failed rows are retried by the
+  // daily cron via ledger takeover.
+  | "telegram_new";
 
 export type ClaimDecision =
   | "insert" // no row yet: claim by inserting
@@ -69,7 +73,7 @@ export async function claimNotification(input: {
   dedupeKey: string;
   leadId: string | null;
   kind: NotificationKind;
-  channel: "email" | "sms";
+  channel: "email" | "sms" | "telegram";
   now?: Date;
 }): Promise<Claim | null> {
   const now = input.now ?? new Date();
@@ -133,4 +137,27 @@ export async function notificationsForLeads(leadIds: string[]) {
     .select()
     .from(notifications)
     .where(inArray(notifications.leadId, leadIds));
+}
+
+/**
+ * Failed rows of one kind within the retry window (Phase 6) — the cron's
+ * worklist for Telegram retries. The claim takeover still arbitrates; this
+ * only narrows the scan.
+ */
+export async function failedNotificationsOfKind(kind: NotificationKind, since: Date) {
+  return db()
+    .select({
+      leadId: notifications.leadId,
+      dedupeKey: notifications.dedupeKey,
+      attempts: notifications.attempts,
+    })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.kind, kind),
+        eq(notifications.status, "failed"),
+        lt(notifications.attempts, MAX_NOTIFICATION_ATTEMPTS),
+        gte(notifications.createdAt, since)
+      )
+    );
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { validateLeadInput } from "@/lib/leads/validation";
 import { scoreLead } from "@/lib/leads/scoring";
-import { notifyLead, sendClientAcknowledgement } from "@/lib/leads/notify";
+import { notifyLead, sendClientAcknowledgement, sendOwnerTelegramAlert } from "@/lib/leads/notify";
 import { newReference } from "@/lib/leads/reference";
 import { clientKey, rateLimit } from "@/lib/leads/rate-limit";
 import { DEDUP_WINDOW_MS, leadFingerprint } from "@/lib/leads/fingerprint";
@@ -124,6 +124,15 @@ export async function POST(request: Request) {
     }
     if (!sent.ok) {
       console.error(`[leads] alert email failed (${sent.error}) ref=${lead.id} — lead persisted`);
+    }
+    // Owner Telegram push (Phase 6): independent of the email above — it is
+    // attempted whether or not the email succeeded, awaited before the
+    // response (never an unawaited background promise Vercel could kill),
+    // bounded by its own timeout, and a failure never affects capture.
+    try {
+      await sendOwnerTelegramAlert(lead);
+    } catch {
+      console.error(`[leads] telegram alert errored ref=${lead.id} — lead unaffected`);
     }
     // Client acknowledgement: best-effort, cutover-gated, ledger-recorded.
     // Persisted leads only — the [NOT PERSISTED] fallback has no durable

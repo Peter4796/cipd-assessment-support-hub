@@ -22,6 +22,7 @@ import {
 } from "@/components/admin/badges";
 import { isDbConfigured } from "@/lib/db/client";
 import { getLeadDetail } from "@/lib/db/leads";
+import { notificationsForLeads } from "@/lib/db/notifications";
 import { daysUntilDeadline } from "@/lib/admin/filters";
 import { formatUsd, recommendQuoteForLead, URGENCY_LABEL } from "@/lib/admin/quote";
 import { isTerminalStatus } from "@/lib/leads/status";
@@ -83,6 +84,9 @@ export default async function AdminLeadDetailPage({ params }: { params: { id: st
   const detail = await getLeadDetail(params.id);
   if (!detail) notFound();
   const { row, lead, attachments, events, notes } = detail;
+  const ledger = (await notificationsForLeads([lead.id])).sort(
+    (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
+  );
 
   const unit = lead.unitCode ? getUnit(lead.unitCode.toLowerCase()) : undefined;
   const days = lead.deadline ? daysUntilDeadline(lead.deadline, new Date()) : null;
@@ -503,6 +507,34 @@ export default async function AdminLeadDetailPage({ params }: { params: { id: st
               <p className="text-sm text-navy-500">No delivery recorded.</p>
             )}
           </Section>
+
+          {/* Phase 6: ledger-backed notification visibility (codes only). */}
+          {ledger.length > 0 && (
+            <Section title="Notifications">
+              <ul className="space-y-2">
+                {ledger.map((n) => (
+                  <li key={n.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span className="font-semibold text-navy-700">{n.kind}</span>
+                    <span className="text-navy-400">{n.channel}</span>
+                    <span
+                      className={
+                        n.status === "sent"
+                          ? "font-semibold text-teal-700"
+                          : n.status === "failed"
+                            ? "font-semibold text-red-600"
+                            : "text-navy-500"
+                      }
+                    >
+                      {n.status}
+                      {n.attempts > 1 ? ` ×${n.attempts}` : ""}
+                    </span>
+                    {n.errorCode && <span className="text-red-500">({n.errorCode})</span>}
+                    <span className="text-navy-400">{fmt(n.updatedAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
 
           <Section title="History">
             <ol className="space-y-4">

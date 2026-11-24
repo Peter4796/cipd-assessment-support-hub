@@ -17,6 +17,21 @@
 > - §7's invariants all still bind, plus: payment amounts live in minor units
 >   on payment tables only; test-mode charges never count as revenue; a
 >   sk_live_ Paystack key is refused without `PAYSTACK_LIVE_APPROVED=true`.
+> - **Phase 6 (2026-11-25): owner Telegram push.** Root cause of the Nov 19
+>   missed lead (CG-JPQEMS): every email (alert, both escalations, five
+>   digests) was SENT and accepted by Resend — the failure was
+>   inbox-to-attention, not the system. Fix: immediate Telegram push on
+>   every persisted PUBLIC enquiry (`src/lib/notify/telegram.ts`,
+>   `sendOwnerTelegramAlert` in notify.ts, ledger kind `telegram_new`,
+>   dedupe `<id>:telegram_new`), Telegram morning digest
+>   (`digest:<date>:telegram`), 48h retry sweep in /api/cron/leads, admin
+>   "Test Telegram" button (/admin, `src/app/admin/actions.ts`), ledger
+>   visibility on the lead detail page. Env: TELEGRAM_BOT_TOKEN +
+>   TELEGRAM_CHAT_ID (server-only; token NEVER logged — see .env.example
+>   for BotFather setup). Content rule: metadata only, never client names/
+>   emails/phones/documents. Manual admin lead entry never pushes. Email
+>   and Telegram are independent channels; either failing never blocks the
+>   other or the capture response.
 
 **Written:** 2026-07-17 at local commit `bd57720` (branch `main`).
 **Audience:** a fresh coding agent with zero conversation history.

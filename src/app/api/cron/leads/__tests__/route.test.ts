@@ -5,13 +5,18 @@
  * covered in operations.test.ts; these tests pin the orchestration.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/client", () => ({ isDbConfigured: vi.fn(() => true) }));
 vi.mock("@/lib/db/leads", () => ({ listOperationalLeads: vi.fn(async () => []) }));
 vi.mock("@/lib/db/notifications", () => ({
   claimNotification: vi.fn(async () => ({ id: 1 })),
   completeNotification: vi.fn(async () => undefined),
+  failedNotificationsOfKind: vi.fn(async () => []),
+}));
+vi.mock("@/lib/notify/telegram", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  sendTelegram: vi.fn(async () => ({ ok: true, id: "42" })),
 }));
 vi.mock("@/lib/email/resend", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -21,8 +26,13 @@ vi.mock("@/lib/email/resend", async (importOriginal) => ({
 
 import { GET } from "@/app/api/cron/leads/route";
 import { listOperationalLeads } from "@/lib/db/leads";
-import { claimNotification, completeNotification } from "@/lib/db/notifications";
+import {
+  claimNotification,
+  completeNotification,
+  failedNotificationsOfKind,
+} from "@/lib/db/notifications";
 import { sendEmail } from "@/lib/email/resend";
+import { sendTelegram } from "@/lib/notify/telegram";
 
 const SECRET = "test-cron-secret";
 
@@ -191,5 +201,93 @@ describe("digest", () => {
     const body = await (await GET(req())).json();
     expect(["empty_not_sent", "window_closed"]).toContain(body.digest);
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("Telegram (Phase 6) — digest and retry sweep", () => {
+  beforeEach(() => {
+    process.env.TELEGRAM_BOT_TOKEN = "123:abc";
+    process.env.TELEGRAM_CHAT_ID = "999";
+    vi.mocked(sendTelegram).mockResolvedValue({ ok: true, id: "42" });
+    vi.mocked(failedNotificationsOfKind).mockResolvedValue([]);
+    // Deterministic clock: 09:30 Nairobi, digest window open.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-25T06:30:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
+  });
+
+  it("unconfigured Telegram: summary says so and nothing is sent", async () => {
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    const res = await GET(req());
+    const data = await res.json();
+    expect(data.telegramDigest).toBe("unconfigured");
+    expect(sendTelegram).not.toHaveBeenCalled();
+  });
+
+  it("morning digest also goes to Telegram under its own ':telegram' dedupe key", async () => {
+    vi.mocked(listOperationalLeads).mockResolvedValue([urgentLead() as never]);
+    const res = await GET(req());
+    const data = await res.json();
+    expect(data.telegramDigest).toBe("sent");
+    const keys = vi.mocked(claimNotification).mock.calls.map((c) => c[0].dedupeKey);
+    expect(keys.some((k) => /^digest:\d{4}-\d{2}-\d{2}:telegram$/.test(k))).toBe(true);
+    // Email digest and escalations still claimed independently.
+    expect(keys.some((k) => /^digest:\d{4}-\d{2}-\d{2}$/.test(k))).toBe(true);
+  });
+
+  it("email channel failure does not prevent the Telegram digest (and vice versa)", async () => {
+    vi.mocked(listOperationalLeads).mockResolvedValue([urgentLead() as never]);
+    vi.mocked(sendEmail).mockResolvedValue({ ok: false, error: "send_failed" });
+    const res = await GET(req());
+    const data = await res.json();
+    expect(data.digest).toBe("failed(send_failed)");
+    expect(data.telegramDigest).toBe("sent");
+  });
+
+  it("retries failed immediate pushes for still-operational leads via ledger takeover", async () => {
+    const lead = urgentLead();
+    vi.mocked(listOperationalLeads).mockResolvedValue([lead as never]);
+    vi.mocked(failedNotificationsOfKind).mockResolvedValue([
+      { leadId: "CG-URGENT1", dedupeKey: "CG-URGENT1:telegram_new", attempts: 1 },
+    ] as never);
+    const res = await GET(req());
+    const data = await res.json();
+    expect(data.telegramRetriesPlanned).toBe(1);
+    expect(data.telegramRetriesSent).toBe(1);
+    const retryCall = vi.mocked(claimNotification).mock.calls.find(
+      (c) => c[0].dedupeKey === "CG-URGENT1:telegram_new"
+    );
+    expect(retryCall).toBeTruthy();
+    const texts = vi.mocked(sendTelegram).mock.calls.map((c) => c[0].text);
+    expect(texts.some((t) => t.includes("CG-URGENT1"))).toBe(true);
+  });
+
+  it("skips retries for leads no longer operational (archived/terminal)", async () => {
+    vi.mocked(listOperationalLeads).mockResolvedValue([]);
+    vi.mocked(failedNotificationsOfKind).mockResolvedValue([
+      { leadId: "CG-GONE01", dedupeKey: "CG-GONE01:telegram_new", attempts: 1 },
+    ] as never);
+    const res = await GET(req());
+    const data = await res.json();
+    expect(data.telegramRetriesPlanned).toBe(0);
+    expect(data.telegramRetriesSent).toBe(0);
+  });
+
+  it("dry run reports retry intent without claiming or sending", async () => {
+    const lead = urgentLead();
+    vi.mocked(listOperationalLeads).mockResolvedValue([lead as never]);
+    vi.mocked(failedNotificationsOfKind).mockResolvedValue([
+      { leadId: "CG-URGENT1", dedupeKey: "CG-URGENT1:telegram_new", attempts: 1 },
+    ] as never);
+    const res = await GET(req("?dry=1"));
+    const data = await res.json();
+    expect(data.telegramRetriesPlanned).toBe(1);
+    expect(data.telegramRetriesSent).toBe(0);
+    expect(sendTelegram).not.toHaveBeenCalled();
   });
 });

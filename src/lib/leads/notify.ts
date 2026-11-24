@@ -19,8 +19,11 @@ import {
   subscriberNotificationSubject,
 } from "@/lib/email/templates";
 import { channelFor } from "@/lib/notify/channels";
-import { getAutomationCutover } from "@/lib/leads/operations";
+import { leadAlertText, sendTelegram, telegramConfigured } from "@/lib/notify/telegram";
+import { getAutomationCutover, getOwnerTimeZone } from "@/lib/leads/operations";
 import { claimNotification, completeNotification } from "@/lib/db/notifications";
+import { SUPPORT_TYPES } from "@/lib/leads/types";
+import { absoluteUrl } from "@/lib/urls";
 
 export { emailConfigured };
 
@@ -64,6 +67,59 @@ export async function notifySubscriber(sub: Subscriber): Promise<SendResult> {
     html: subscriberNotificationHtml(sub),
     replyTo: sub.email,
   });
+}
+
+/**
+ * Immediate owner push (Phase 6): Telegram alert for a newly PERSISTED
+ * public enquiry. Supplements the email alert — the two channels are
+ * attempted independently and either failing never affects the other or
+ * the capture response.
+ *
+ *  - Called only from the public capture route after successful
+ *    persistence; the admin's manual WhatsApp entry (C1) never calls it,
+ *    so historical/manual records cannot fire misleading "new prospect"
+ *    pushes.
+ *  - Ledger-deduped per lead ("<id>:telegram_new"): the fingerprint dedup
+ *    already collapses accidental duplicate submissions to the original
+ *    reference, and the ledger makes the send idempotent under retries. A
+ *    genuine resubmission (different fingerprint) is a NEW lead with its
+ *    own reference and alert, labelled "Resubmission" in the message.
+ *  - Unconfigured Telegram skips silently WITHOUT claiming, so enabling
+ *    the feature later never replays old leads.
+ *  - Content: operational metadata only (composition in
+ *    src/lib/notify/telegram.ts); the admin link stays behind Basic Auth.
+ */
+export async function sendOwnerTelegramAlert(lead: Lead): Promise<void> {
+  if (!telegramConfigured()) return;
+
+  const claim = await claimNotification({
+    dedupeKey: `${lead.id}:telegram_new`,
+    leadId: lead.id,
+    kind: "telegram_new",
+    channel: "telegram",
+  });
+  if (!claim) return; // already pushed (or in flight)
+
+  const text = leadAlertText(
+    {
+      id: lead.id,
+      level: lead.level,
+      unitCode: lead.unitCode ?? null,
+      supportType: SUPPORT_TYPES[lead.supportType] ?? lead.supportType,
+      submissionType: lead.submissionType ?? null,
+      classification: lead.classification,
+      deadline: lead.deadline ?? null,
+      wordCount: lead.wordCount ?? null,
+      createdAt: new Date(lead.createdAt),
+    },
+    getOwnerTimeZone()
+  );
+  const sent = await sendTelegram({
+    text,
+    button: { label: `Open ${lead.id} in admin`, url: absoluteUrl(`/admin/leads/${lead.id}`) },
+  });
+  await completeNotification(claim, sent);
+  if (!sent.ok) console.error(`[leads] telegram alert failed (${sent.error}) ref=${lead.id}`);
 }
 
 /**

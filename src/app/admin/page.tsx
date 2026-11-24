@@ -14,6 +14,7 @@ import {
 import { isDbConfigured } from "@/lib/db/client";
 import { LEAD_LIST_LIMIT, listLeads, statusCounts } from "@/lib/db/leads";
 import { daysUntilDeadline, parseLeadFilters } from "@/lib/admin/filters";
+import { sendTelegramTestAction } from "./actions";
 import { LEAD_STATUSES, SUPPORT_TYPES, type SupportType } from "@/lib/leads/types";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,10 @@ export default async function AdminLeadsPage({
   }
 
   const filters = parseLeadFilters(searchParams);
+  const rawTest = searchParams["telegram_test"];
+  const telegramTestResult = ["sent", "failed", "unconfigured"].includes(String(rawTest))
+    ? String(rawTest)
+    : null;
   const today = new Date();
   const [rows, counts] = await Promise.all([listLeads(filters, today), statusCounts()]);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -82,8 +87,33 @@ export default async function AdminLeadsPage({
           >
             Needs attention →
           </Link>
+          <form action={sendTelegramTestAction}>
+            <button
+              type="submit"
+              className="rounded-xl border border-mist-300 bg-white px-4 py-2 text-sm font-semibold text-navy-700 hover:border-gold-400 hover:text-gold-600"
+            >
+              Test Telegram
+            </button>
+          </form>
         </div>
       </div>
+
+      {telegramTestResult && (
+        <p
+          className={`mt-4 rounded-xl border px-4 py-2.5 text-sm ${
+            telegramTestResult === "sent"
+              ? "border-teal-200 bg-teal-50 text-teal-800"
+              : "border-amber-200 bg-amber-50 text-amber-800"
+          }`}
+        >
+          {telegramTestResult === "sent" &&
+            "Test notification sent. Check your phone: if it arrived, lead alerts are working."}
+          {telegramTestResult === "failed" &&
+            "Telegram send failed. Check TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, and that you have pressed Start in the bot chat."}
+          {telegramTestResult === "unconfigured" &&
+            "Telegram is not configured. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (see .env.example)."}
+        </p>
+      )}
 
       {/* Status pills — links, so they compose with the other filters */}
       <div className="mt-6 flex flex-wrap gap-2">
