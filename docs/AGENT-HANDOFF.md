@@ -32,6 +32,11 @@
 >   emails/phones/documents. Manual admin lead entry never pushes. Email
 >   and Telegram are independent channels; either failing never blocks the
 >   other or the capture response.
+>   PRODUCTION ACTIVATION 2026-11-27: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID
+>   set in Vercel Production via CLI (bot @CIPDGuidanceAlertsBot, private
+>   chat confirmed by owner on phone via local test send). Live acceptance
+>   test results are recorded in the session report; synthetic test leads
+>   are deleted after verification so commercial reporting stays clean.
 
 **Written:** 2026-07-17 at local commit `bd57720` (branch `main`).
 **Audience:** a fresh coding agent with zero conversation history.
